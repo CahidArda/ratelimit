@@ -107,6 +107,83 @@ const testCases: TestCase[] = [
   },
 ];
 
+// Test cases for per-identifier dynamic limits
+type PerIdentifierTestCase = {
+  name: string;
+  defaultLimit: number;
+  globalDynamicLimit: number | null;
+  identifierDynamicLimit: number | null;
+  requestCount: number;
+  expected: {
+    limit: number;
+    remaining: number;
+    success: boolean;
+  };
+};
+
+const perIdentifierTestCases: PerIdentifierTestCase[] = [
+  {
+    name: "per-identifier limit takes precedence over global limit",
+    defaultLimit: 10,
+    globalDynamicLimit: 5,
+    identifierDynamicLimit: 3,
+    requestCount: 3,
+    expected: {
+      limit: 3,
+      remaining: 0,
+      success: true, // 3 requests with identifier limit 3 should succeed
+    },
+  },
+  {
+    name: "per-identifier limit takes precedence over global limit (exceeds identifier limit)",
+    defaultLimit: 10,
+    globalDynamicLimit: 5,
+    identifierDynamicLimit: 3,
+    requestCount: 4,
+    expected: {
+      limit: 3,
+      remaining: 0,
+      success: false, // 4 requests with identifier limit 3 should fail
+    },
+  },
+  {
+    name: "global limit used when no identifier limit is set",
+    defaultLimit: 10,
+    globalDynamicLimit: 5,
+    identifierDynamicLimit: null,
+    requestCount: 5,
+    expected: {
+      limit: 5,
+      remaining: 0,
+      success: true, // 5 requests with global limit 5 should succeed
+    },
+  },
+  {
+    name: "default limit used when neither identifier nor global limit is set",
+    defaultLimit: 10,
+    globalDynamicLimit: null,
+    identifierDynamicLimit: null,
+    requestCount: 5,
+    expected: {
+      limit: 10,
+      remaining: 5,
+      success: true, // 5 requests with default limit 10 should succeed
+    },
+  },
+  {
+    name: "identifier limit higher than global limit still takes precedence",
+    defaultLimit: 10,
+    globalDynamicLimit: 3,
+    identifierDynamicLimit: 8,
+    requestCount: 6,
+    expected: {
+      limit: 8,
+      remaining: 2,
+      success: true, // 6 requests with identifier limit 8 should succeed
+    },
+  },
+];
+
 function run(
   limiterName: string,
   limiterBuilder: (limit: number) => Algorithm<RegionContext>
@@ -182,6 +259,118 @@ function run(
         expect(finalRemaining.remaining).toBe(tc.expected.remaining);
       });
     }
+
+    // Test per-identifier dynamic limits
+    for (const tc of perIdentifierTestCases) {
+      test(`per-identifier: ${tc.name}`, async () => {
+        const prefix = crypto.randomUUID();
+        const ratelimit = new Ratelimit({
+          redis,
+          limiter: limiterBuilder(tc.defaultLimit),
+          prefix,
+          dynamicLimits: true,
+          ephemeralCache: false, // Disable cache for accurate testing
+        });
+
+        const identifier = crypto.randomUUID();
+
+        // Set global dynamic limit if specified
+        if (tc.globalDynamicLimit !== null) {
+          await ratelimit.setDynamicLimit({ limit: tc.globalDynamicLimit });
+        }
+
+        // Set identifier dynamic limit if specified
+        if (tc.identifierDynamicLimit !== null) {
+          await ratelimit.setDynamicLimit({ limit: tc.identifierDynamicLimit, identifier });
+        }
+
+        // Verify getDynamicLimit for identifier
+        const { dynamicLimit: identifierLimit } = await ratelimit.getDynamicLimit({ identifier });
+        expect(identifierLimit).toBe(tc.identifierDynamicLimit);
+
+        // Verify getDynamicLimit for global
+        const { dynamicLimit: globalLimit } = await ratelimit.getDynamicLimit();
+        expect(globalLimit).toBe(tc.globalDynamicLimit);
+
+        // Make requests using rate parameter
+        const result = await ratelimit.limit(identifier, { rate: tc.requestCount });
+
+        // Verify result
+        expect(result.success).toBe(tc.expected.success);
+        expect(result.limit).toBe(tc.expected.limit);
+        expect(result.remaining).toBe(tc.expected.remaining);
+
+        // Verify getRemaining after request
+        const finalRemaining = await ratelimit.getRemaining(identifier);
+        expect(finalRemaining.limit).toBe(tc.expected.limit);
+        expect(finalRemaining.remaining).toBe(tc.expected.remaining);
+      });
+    }
+
+    // Test removing per-identifier dynamic limit
+    test("removing per-identifier limit falls back to global limit", async () => {
+      const prefix = crypto.randomUUID();
+      const ratelimit = new Ratelimit({
+        redis,
+        limiter: limiterBuilder(10),
+        prefix,
+        dynamicLimits: true,
+        ephemeralCache: false,
+      });
+
+      const identifier = crypto.randomUUID();
+
+      // Set both global and identifier limits
+      await ratelimit.setDynamicLimit({ limit: 5 });
+      await ratelimit.setDynamicLimit({ limit: 3, identifier });
+
+      // First request should use identifier limit (3)
+      const result1 = await ratelimit.limit(identifier, { rate: 2 });
+      expect(result1.limit).toBe(3);
+      expect(result1.remaining).toBe(1);
+
+      // Remove identifier limit
+      await ratelimit.setDynamicLimit({ limit: false, identifier });
+
+      // Verify identifier limit is removed
+      const { dynamicLimit: identifierLimit } = await ratelimit.getDynamicLimit({ identifier });
+      expect(identifierLimit).toBeNull();
+
+      // Now should use global limit (5) - but tokens already consumed remain
+      const result2 = await ratelimit.limit(identifier);
+      expect(result2.limit).toBe(5);
+    });
+
+    // Test different identifiers have different limits
+    test("different identifiers can have different limits", async () => {
+      const prefix = crypto.randomUUID();
+      const ratelimit = new Ratelimit({
+        redis,
+        limiter: limiterBuilder(10),
+        prefix,
+        dynamicLimits: true,
+        ephemeralCache: false,
+      });
+
+      const identifier1 = crypto.randomUUID();
+      const identifier2 = crypto.randomUUID();
+
+      // Set different limits for different identifiers
+      await ratelimit.setDynamicLimit({ limit: 3, identifier: identifier1 });
+      await ratelimit.setDynamicLimit({ limit: 7, identifier: identifier2 });
+
+      // Request for identifier1 should use its limit (3)
+      const result1 = await ratelimit.limit(identifier1, { rate: 3 });
+      expect(result1.limit).toBe(3);
+      expect(result1.remaining).toBe(0);
+      expect(result1.success).toBe(true);
+
+      // Request for identifier2 should use its limit (7)
+      const result2 = await ratelimit.limit(identifier2, { rate: 5 });
+      expect(result2.limit).toBe(7);
+      expect(result2.remaining).toBe(2);
+      expect(result2.success).toBe(true);
+    });
 
     // Test ephemeral cache behavior with dynamic limits
     const cacheTestCases = [

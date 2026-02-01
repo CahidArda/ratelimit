@@ -3,7 +3,7 @@ import { ms } from "./duration";
 import { safeEval } from "./hash";
 import { RESET_SCRIPT, SCRIPTS } from "./lua-scripts/hash";
 import { tokenBucketIdentifierNotFound } from "./lua-scripts/single";
-import { DEFAULT_PREFIX, DYNAMIC_LIMIT_KEY_SUFFIX } from "./constants";
+import { DEFAULT_PREFIX, DYNAMIC_LIMIT_KEY_SUFFIX, DYNAMIC_LIMIT_IDENTIFIER_SUFFIX } from "./constants";
 
 import { Ratelimit } from "./ratelimit";
 import type { Algorithm, RegionContext } from "./types";
@@ -188,16 +188,20 @@ export class RegionRatelimit extends Ratelimit<RegionContext> {
             };
           }
         }
-        
-        // Prepare dynamic limit key if enabled
-        const dynamicLimitKey = ctx.dynamicLimits 
+
+        // Prepare dynamic limit keys if enabled (identifier-specific takes precedence over global)
+        const actualIdentifier = identifier.substring(ctx.prefix.length + 1);
+        const identifierDynamicLimitKey = ctx.dynamicLimits
+          ? `${ctx.prefix}${DYNAMIC_LIMIT_IDENTIFIER_SUFFIX}${actualIdentifier}`
+          : "";
+        const globalDynamicLimitKey = ctx.dynamicLimits
           ? `${ctx.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`
           : "";
 
         const [usedTokensAfterUpdate, effectiveLimit] = await safeEval(
           ctx,
           SCRIPTS.singleRegion.fixedWindow.limit,
-          [key, dynamicLimitKey],
+          [key, identifierDynamicLimitKey, globalDynamicLimitKey],
           [tokens, windowDuration, incrementBy],
         ) as [number, number];
 
@@ -225,15 +229,19 @@ export class RegionRatelimit extends Ratelimit<RegionContext> {
         const bucket = Math.floor(Date.now() / windowDuration);
         const key = [identifier, bucket].join(":");
 
-        // Prepare dynamic limit key if enabled
-        const dynamicLimitKey = ctx.dynamicLimits 
+        // Prepare dynamic limit keys if enabled (identifier-specific takes precedence over global)
+        const actualIdentifier = identifier.substring(ctx.prefix.length + 1);
+        const identifierDynamicLimitKey = ctx.dynamicLimits
+          ? `${ctx.prefix}${DYNAMIC_LIMIT_IDENTIFIER_SUFFIX}${actualIdentifier}`
+          : "";
+        const globalDynamicLimitKey = ctx.dynamicLimits
           ? `${ctx.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`
           : "";
 
         const [remaining, effectiveLimit] = await safeEval(
           ctx,
           SCRIPTS.singleRegion.fixedWindow.getRemaining,
-          [key, dynamicLimitKey],
+          [key, identifierDynamicLimitKey, globalDynamicLimitKey],
           [tokens],
         ) as [number, number];
 
@@ -310,15 +318,19 @@ export class RegionRatelimit extends Ratelimit<RegionContext> {
           }
         }
 
-        // Prepare dynamic limit key if enabled
-        const dynamicLimitKey = ctx.dynamicLimits 
+        // Prepare dynamic limit keys if enabled (identifier-specific takes precedence over global)
+        const actualIdentifier = identifier.substring(ctx.prefix.length + 1);
+        const identifierDynamicLimitKey = ctx.dynamicLimits
+          ? `${ctx.prefix}${DYNAMIC_LIMIT_IDENTIFIER_SUFFIX}${actualIdentifier}`
+          : "";
+        const globalDynamicLimitKey = ctx.dynamicLimits
           ? `${ctx.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`
           : "";
 
         const [remainingTokens, effectiveLimit] = await safeEval(
           ctx,
           SCRIPTS.singleRegion.slidingWindow.limit,
-          [currentKey, previousKey, dynamicLimitKey],
+          [currentKey, previousKey, identifierDynamicLimitKey, globalDynamicLimitKey],
           [tokens, now, windowSize, incrementBy],
         ) as [number, number];
 
@@ -349,15 +361,19 @@ export class RegionRatelimit extends Ratelimit<RegionContext> {
         const previousWindow = currentWindow - 1;
         const previousKey = [identifier, previousWindow].join(":");
 
-        // Prepare dynamic limit key if enabled
-        const dynamicLimitKey = ctx.dynamicLimits 
+        // Prepare dynamic limit keys if enabled (identifier-specific takes precedence over global)
+        const actualIdentifier = identifier.substring(ctx.prefix.length + 1);
+        const identifierDynamicLimitKey = ctx.dynamicLimits
+          ? `${ctx.prefix}${DYNAMIC_LIMIT_IDENTIFIER_SUFFIX}${actualIdentifier}`
+          : "";
+        const globalDynamicLimitKey = ctx.dynamicLimits
           ? `${ctx.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`
           : "";
 
         const [remaining, effectiveLimit] = await safeEval(
           ctx,
           SCRIPTS.singleRegion.slidingWindow.getRemaining,
-          [currentKey, previousKey, dynamicLimitKey],
+          [currentKey, previousKey, identifierDynamicLimitKey, globalDynamicLimitKey],
           [tokens, now, windowSize],
         ) as [number, number];
 
@@ -435,15 +451,19 @@ export class RegionRatelimit extends Ratelimit<RegionContext> {
           }
         }
 
-        // Prepare dynamic limit key if enabled
-        const dynamicLimitKey = ctx.dynamicLimits 
+        // Prepare dynamic limit keys if enabled (identifier-specific takes precedence over global)
+        const actualIdentifier = identifier.substring(ctx.prefix.length + 1);
+        const identifierDynamicLimitKey = ctx.dynamicLimits
+          ? `${ctx.prefix}${DYNAMIC_LIMIT_IDENTIFIER_SUFFIX}${actualIdentifier}`
+          : "";
+        const globalDynamicLimitKey = ctx.dynamicLimits
           ? `${ctx.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`
           : "";
 
         const [remaining, reset, effectiveLimit] = await safeEval(
           ctx,
           SCRIPTS.singleRegion.tokenBucket.limit,
-          [identifier, dynamicLimitKey],
+          [identifier, identifierDynamicLimitKey, globalDynamicLimitKey],
           [maxTokens, intervalDuration, refillRate, now, incrementBy],
         ) as [number, number, number];
 
@@ -467,15 +487,19 @@ export class RegionRatelimit extends Ratelimit<RegionContext> {
         };
       },
       async getRemaining(ctx: RegionContext, identifier: string) {
-        // Prepare dynamic limit key if enabled
-        const dynamicLimitKey = ctx.dynamicLimits 
+        // Prepare dynamic limit keys if enabled (identifier-specific takes precedence over global)
+        const actualIdentifier = identifier.substring(ctx.prefix.length + 1);
+        const identifierDynamicLimitKey = ctx.dynamicLimits
+          ? `${ctx.prefix}${DYNAMIC_LIMIT_IDENTIFIER_SUFFIX}${actualIdentifier}`
+          : "";
+        const globalDynamicLimitKey = ctx.dynamicLimits
           ? `${ctx.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`
           : "";
 
         const [remainingTokens, refilledAt, effectiveLimit] = await safeEval(
           ctx,
           SCRIPTS.singleRegion.tokenBucket.getRemaining,
-          [identifier, dynamicLimitKey],
+          [identifier, identifierDynamicLimitKey, globalDynamicLimitKey],
           [maxTokens],
         ) as [number, number, number];
 

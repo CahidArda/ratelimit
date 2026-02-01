@@ -1,16 +1,19 @@
 export const fixedWindowLimitScript = `
   local key           = KEYS[1]
-  local dynamicLimitKey = KEYS[2]  -- optional: key for dynamic limit in redis
+  local identifierDynamicLimitKey = KEYS[2]  -- optional: key for per-identifier dynamic limit
+  local globalDynamicLimitKey = KEYS[3]      -- optional: key for global dynamic limit
   local tokens        = tonumber(ARGV[1])  -- default limit
   local window        = ARGV[2]
   local incrementBy   = ARGV[3] -- increment rate per request at a given value, default is 1
 
-  -- Check for dynamic limit
+  -- Check for dynamic limit (identifier-specific takes precedence over global)
   local effectiveLimit = tokens
-  if dynamicLimitKey ~= "" then
-    local dynamicLimit = redis.call("GET", dynamicLimitKey)
-    if dynamicLimit then
-      effectiveLimit = tonumber(dynamicLimit)
+  if identifierDynamicLimitKey ~= "" then
+    local limits = redis.call("MGET", identifierDynamicLimitKey, globalDynamicLimitKey)
+    if limits[1] then
+      effectiveLimit = tonumber(limits[1])
+    elseif limits[2] then
+      effectiveLimit = tonumber(limits[2])
     end
   end
 
@@ -26,15 +29,18 @@ export const fixedWindowLimitScript = `
 
 export const fixedWindowRemainingTokensScript = `
   local key = KEYS[1]
-  local dynamicLimitKey = KEYS[2]  -- optional: key for dynamic limit in redis
+  local identifierDynamicLimitKey = KEYS[2]  -- optional: key for per-identifier dynamic limit
+  local globalDynamicLimitKey = KEYS[3]      -- optional: key for global dynamic limit
   local tokens = tonumber(ARGV[1])  -- default limit
 
-  -- Check for dynamic limit
+  -- Check for dynamic limit (identifier-specific takes precedence over global)
   local effectiveLimit = tokens
-  if dynamicLimitKey ~= "" then
-    local dynamicLimit = redis.call("GET", dynamicLimitKey)
-    if dynamicLimit then
-      effectiveLimit = tonumber(dynamicLimit)
+  if identifierDynamicLimitKey ~= "" then
+    local limits = redis.call("MGET", identifierDynamicLimitKey, globalDynamicLimitKey)
+    if limits[1] then
+      effectiveLimit = tonumber(limits[1])
+    elseif limits[2] then
+      effectiveLimit = tonumber(limits[2])
     end
   end
 
@@ -43,25 +49,28 @@ export const fixedWindowRemainingTokensScript = `
   if value then
     usedTokens = tonumber(value)
   end
-  
+
   return {effectiveLimit - usedTokens, effectiveLimit}
 `;
 
 export const slidingWindowLimitScript = `
   local currentKey  = KEYS[1]           -- identifier including prefixes
   local previousKey = KEYS[2]           -- key of the previous bucket
-  local dynamicLimitKey = KEYS[3]       -- optional: key for dynamic limit in redis
+  local identifierDynamicLimitKey = KEYS[3]  -- optional: key for per-identifier dynamic limit
+  local globalDynamicLimitKey = KEYS[4]      -- optional: key for global dynamic limit
   local tokens      = tonumber(ARGV[1]) -- default tokens per window
   local now         = ARGV[2]           -- current timestamp in milliseconds
   local window      = ARGV[3]           -- interval in milliseconds
   local incrementBy = tonumber(ARGV[4]) -- increment rate per request at a given value, default is 1
 
-  -- Check for dynamic limit
+  -- Check for dynamic limit (identifier-specific takes precedence over global)
   local effectiveLimit = tokens
-  if dynamicLimitKey ~= "" then
-    local dynamicLimit = redis.call("GET", dynamicLimitKey)
-    if dynamicLimit then
-      effectiveLimit = tonumber(dynamicLimit)
+  if identifierDynamicLimitKey ~= "" then
+    local limits = redis.call("MGET", identifierDynamicLimitKey, globalDynamicLimitKey)
+    if limits[1] then
+      effectiveLimit = tonumber(limits[1])
+    elseif limits[2] then
+      effectiveLimit = tonumber(limits[2])
     end
   end
 
@@ -95,17 +104,20 @@ export const slidingWindowLimitScript = `
 export const slidingWindowRemainingTokensScript = `
   local currentKey  = KEYS[1]           -- identifier including prefixes
   local previousKey = KEYS[2]           -- key of the previous bucket
-  local dynamicLimitKey = KEYS[3]       -- optional: key for dynamic limit in redis
+  local identifierDynamicLimitKey = KEYS[3]  -- optional: key for per-identifier dynamic limit
+  local globalDynamicLimitKey = KEYS[4]      -- optional: key for global dynamic limit
   local tokens      = tonumber(ARGV[1]) -- default tokens per window
   local now         = ARGV[2]           -- current timestamp in milliseconds
   local window      = ARGV[3]           -- interval in milliseconds
 
-  -- Check for dynamic limit
+  -- Check for dynamic limit (identifier-specific takes precedence over global)
   local effectiveLimit = tokens
-  if dynamicLimitKey ~= "" then
-    local dynamicLimit = redis.call("GET", dynamicLimitKey)
-    if dynamicLimit then
-      effectiveLimit = tonumber(dynamicLimit)
+  if identifierDynamicLimitKey ~= "" then
+    local limits = redis.call("MGET", identifierDynamicLimitKey, globalDynamicLimitKey)
+    if limits[1] then
+      effectiveLimit = tonumber(limits[1])
+    elseif limits[2] then
+      effectiveLimit = tonumber(limits[2])
     end
   end
 
@@ -129,24 +141,27 @@ export const slidingWindowRemainingTokensScript = `
 
 export const tokenBucketLimitScript = `
   local key         = KEYS[1]           -- identifier including prefixes
-  local dynamicLimitKey = KEYS[2]       -- optional: key for dynamic limit in redis
+  local identifierDynamicLimitKey = KEYS[2]  -- optional: key for per-identifier dynamic limit
+  local globalDynamicLimitKey = KEYS[3]      -- optional: key for global dynamic limit
   local maxTokens   = tonumber(ARGV[1]) -- default maximum number of tokens
   local interval    = tonumber(ARGV[2]) -- size of the window in milliseconds
   local refillRate  = tonumber(ARGV[3]) -- how many tokens are refilled after each interval
   local now         = tonumber(ARGV[4]) -- current timestamp in milliseconds
   local incrementBy = tonumber(ARGV[5]) -- how many tokens to consume, default is 1
 
-  -- Check for dynamic limit
+  -- Check for dynamic limit (identifier-specific takes precedence over global)
   local effectiveLimit = maxTokens
-  if dynamicLimitKey ~= "" then
-    local dynamicLimit = redis.call("GET", dynamicLimitKey)
-    if dynamicLimit then
-      effectiveLimit = tonumber(dynamicLimit)
+  if identifierDynamicLimitKey ~= "" then
+    local limits = redis.call("MGET", identifierDynamicLimitKey, globalDynamicLimitKey)
+    if limits[1] then
+      effectiveLimit = tonumber(limits[1])
+    elseif limits[2] then
+      effectiveLimit = tonumber(limits[2])
     end
   end
-        
+
   local bucket = redis.call("HMGET", key, "refilledAt", "tokens")
-        
+
   local refilledAt
   local tokens
 
@@ -157,7 +172,7 @@ export const tokenBucketLimitScript = `
     refilledAt = tonumber(bucket[1])
     tokens = tonumber(bucket[2])
   end
-        
+
   if now >= refilledAt + interval then
     local numRefills = math.floor((now - refilledAt) / interval)
     tokens = math.min(effectiveLimit, tokens + numRefills * refillRate)
@@ -172,7 +187,7 @@ export const tokenBucketLimitScript = `
 
   local remaining = tokens - incrementBy
   local expireAt = math.ceil(((effectiveLimit - remaining) / refillRate)) * interval
-        
+
   redis.call("HSET", key, "refilledAt", refilledAt, "tokens", remaining)
 
   if (expireAt > 0) then
@@ -185,24 +200,27 @@ export const tokenBucketIdentifierNotFound = -1
 
 export const tokenBucketRemainingTokensScript = `
   local key         = KEYS[1]
-  local dynamicLimitKey = KEYS[2]       -- optional: key for dynamic limit in redis
+  local identifierDynamicLimitKey = KEYS[2]  -- optional: key for per-identifier dynamic limit
+  local globalDynamicLimitKey = KEYS[3]      -- optional: key for global dynamic limit
   local maxTokens   = tonumber(ARGV[1]) -- default maximum number of tokens
 
-  -- Check for dynamic limit
+  -- Check for dynamic limit (identifier-specific takes precedence over global)
   local effectiveLimit = maxTokens
-  if dynamicLimitKey ~= "" then
-    local dynamicLimit = redis.call("GET", dynamicLimitKey)
-    if dynamicLimit then
-      effectiveLimit = tonumber(dynamicLimit)
+  if identifierDynamicLimitKey ~= "" then
+    local limits = redis.call("MGET", identifierDynamicLimitKey, globalDynamicLimitKey)
+    if limits[1] then
+      effectiveLimit = tonumber(limits[1])
+    elseif limits[2] then
+      effectiveLimit = tonumber(limits[2])
     end
   end
-        
+
   local bucket = redis.call("HMGET", key, "refilledAt", "tokens")
 
   if bucket[1] == false then
     return {effectiveLimit, ${tokenBucketIdentifierNotFound}, effectiveLimit}
   end
-        
+
   return {tonumber(bucket[2]), tonumber(bucket[1]), effectiveLimit}
 `;
 
