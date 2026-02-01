@@ -1,6 +1,6 @@
 import { Analytics } from "./analytics";
 import { Cache } from "./cache";
-import { DEFAULT_PREFIX, DYNAMIC_LIMIT_KEY_SUFFIX } from "./constants";
+import { DEFAULT_PREFIX, DYNAMIC_LIMIT_KEY_SUFFIX, DYNAMIC_LIMIT_IDENTIFIER_SUFFIX } from "./constants";
 import type { Algorithm, Context, LimitOptions, LimitPayload, RatelimitResponse, Redis } from "./types";
 import { checkDenyList, checkDenyListCache, defaultDeniedResponse, resolveLimitPayload } from "./deny-list/index";
 
@@ -431,11 +431,11 @@ export abstract class Ratelimit<TContext extends Context> {
   }
 
   /**
-   * Set a dynamic rate limit globally.
-   * 
+   * Set a dynamic rate limit globally or for a specific identifier.
+   *
    * When dynamicLimits is enabled, this limit will override the default limit
-   * set in the constructor for all requests.
-   * 
+   * set in the constructor. Per-identifier limits take precedence over global limits.
+   *
    * @example
    * ```ts
    * const ratelimit = new Ratelimit({
@@ -443,48 +443,65 @@ export abstract class Ratelimit<TContext extends Context> {
    *   limiter: Ratelimit.slidingWindow(10, "10 s"),
    *   dynamicLimits: true
    * });
-   * 
+   *
    * // Set global dynamic limit to 120 requests
    * await ratelimit.setDynamicLimit({ limit: 120 });
-   * 
-   * // Disable dynamic limit (falls back to default)
+   *
+   * // Set dynamic limit for a specific identifier
+   * await ratelimit.setDynamicLimit({ limit: 50, identifier: "user123" });
+   *
+   * // Disable global dynamic limit (falls back to default)
    * await ratelimit.setDynamicLimit({ limit: false });
+   *
+   * // Disable dynamic limit for a specific identifier
+   * await ratelimit.setDynamicLimit({ limit: false, identifier: "user123" });
    * ```
-   * 
-   * @param options.limit - The new rate limit to apply globally, or false to disable
+   *
+   * @param options.limit - The new rate limit to apply, or false to disable
+   * @param options.identifier - Optional identifier to set the limit for. If not provided, sets the global limit.
    */
-  public setDynamicLimit = async (options: { limit: number | false }): Promise<void> => {
+  public setDynamicLimit = async (options: { limit: number | false; identifier?: string }): Promise<void> => {
     if (!this.dynamicLimits) {
       throw new Error(
         "dynamicLimits must be enabled in the Ratelimit constructor to use setDynamicLimit()"
       );
     }
 
-    const globalKey = `${this.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`;
-    
-    await (options.limit === false ? this.primaryRedis.del(globalKey) : this.primaryRedis.set(globalKey, options.limit));
+    const key = options.identifier
+      ? `${this.prefix}${DYNAMIC_LIMIT_IDENTIFIER_SUFFIX}${options.identifier}`
+      : `${this.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`;
+
+    await (options.limit === false ? this.primaryRedis.del(key) : this.primaryRedis.set(key, options.limit));
   };
 
   /**
-   * Get the current global dynamic rate limit.
-   * 
+   * Get the current dynamic rate limit (global or for a specific identifier).
+   *
    * @example
    * ```ts
+   * // Get global dynamic limit
    * const { dynamicLimit } = await ratelimit.getDynamicLimit();
    * console.log(dynamicLimit); // 120 or null if not set
+   *
+   * // Get dynamic limit for a specific identifier
+   * const { dynamicLimit } = await ratelimit.getDynamicLimit({ identifier: "user123" });
+   * console.log(dynamicLimit); // 50 or null if not set
    * ```
-   * 
-   * @returns Object containing the current global dynamic limit, or null if not set
+   *
+   * @param options.identifier - Optional identifier to get the limit for. If not provided, gets the global limit.
+   * @returns Object containing the current dynamic limit, or null if not set
    */
-  public getDynamicLimit = async (): Promise<{ dynamicLimit: number | null }> => {
+  public getDynamicLimit = async (options?: { identifier?: string }): Promise<{ dynamicLimit: number | null }> => {
     if (!this.dynamicLimits) {
       throw new Error(
         "dynamicLimits must be enabled in the Ratelimit constructor to use getDynamicLimit()"
       );
     }
 
-    const globalKey = `${this.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`;
-    const result = await this.primaryRedis.get(globalKey);
+    const key = options?.identifier
+      ? `${this.prefix}${DYNAMIC_LIMIT_IDENTIFIER_SUFFIX}${options.identifier}`
+      : `${this.prefix}${DYNAMIC_LIMIT_KEY_SUFFIX}`;
+    const result = await this.primaryRedis.get(key);
     return { dynamicLimit: result === null ? null : Number(result) };
   };
 }

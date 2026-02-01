@@ -26,31 +26,31 @@ export const SCRIPTS: {
     fixedWindow: {
       limit: {
         script: Single.fixedWindowLimitScript,
-        hash: "472e55443b62f60d0991028456c57815a387066d"
+        hash: "e15bd2e44ee7410387921d1559f8956d1b6e0223"
       },
       getRemaining: {
         script: Single.fixedWindowRemainingTokensScript,
-        hash: "40515c9dd0a08f8584f5f9b593935f6a87c1c1c3"
+        hash: "50fa263e7dc4741c11e47e11a53fb6d73aa22fd4"
       },
     },
     slidingWindow: {
       limit: {
         script: Single.slidingWindowLimitScript,
-        hash: "977fb636fb5ceb7e98a96d1b3a1272ba018efdae"
+        hash: "6f5b831ce936199deb893628e87ba161d9949e3e"
       },
       getRemaining: {
         script: Single.slidingWindowRemainingTokensScript,
-        hash: "ee3a3265fad822f83acad23f8a1e2f5c0b156b03"
+        hash: "dfbc907c877b4a9428f1d9813892914dca0372c5"
       },
     },
     tokenBucket: {
       limit: {
         script: Single.tokenBucketLimitScript,
-        hash: "b35c5bc0b7fdae7dd0573d4529911cabaf9d1d89"
+        hash: "2d0a32a0357a3bb8f4c6b218f066c5d0a4b6eba3"
       },
       getRemaining: {
         script: Single.tokenBucketRemainingTokensScript,
-        hash: "deb03663e8af5a968deee895dd081be553d2611b"
+        hash: "54ac69e3754559fc677a91b966b627246a0bdbc2"
       },
     },
     cachedFixedWindow: {
